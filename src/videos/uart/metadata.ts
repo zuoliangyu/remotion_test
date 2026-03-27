@@ -1,0 +1,9 @@
+import { FPS } from "./styles";
+
+const TRANSITION_SECONDS = 0.8;
+const SCENE_DURATIONS = [5, 8, 10, 10, 9, 9, 8, 7];
+const TOTAL_SCENES_SEC = SCENE_DURATIONS.reduce((a, b) => a + b, 0);
+const TOTAL_TRANSITIONS_SEC = (SCENE_DURATIONS.length - 1) * TRANSITION_SECONDS;
+const TOTAL_DURATION_SEC = TOTAL_SCENES_SEC - TOTAL_TRANSITIONS_SEC;
+
+export const UART_TOTAL_FRAMES = Math.ceil(TOTAL_DURATION_SEC * FPS);
