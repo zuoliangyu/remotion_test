@@ -1,6 +1,12 @@
+import path from "node:path";
 import { spawn } from "node:child_process";
 
 const npxCommand = process.platform === "win32" ? "npx.cmd" : "npx";
+const DEFAULT_ASPECTS = ["4x3", "16x9"];
+const ASPECT_PRESETS = {
+  "4x3": { width: 1440, height: 1080 },
+  "16x9": { width: 1920, height: 1080 },
+};
 
 const args = process.argv.slice(2);
 const forwardedArgs = [];
@@ -8,19 +14,81 @@ const forwardedArgs = [];
 let composition = "can";
 let output = null;
 let dryRun = false;
+let width = null;
+let height = null;
+const requestedAspects = [];
+
+const parseAspectValues = (value) => {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+};
+
+const normalizeAspects = (values) => {
+  const unique = [];
+
+  for (const value of values) {
+    if (!(value in ASPECT_PRESETS)) {
+      console.error(`Unsupported aspect: ${value}`);
+      console.error(`Supported aspects: ${Object.keys(ASPECT_PRESETS).join(", ")}`);
+      process.exit(1);
+    }
+
+    if (!unique.includes(value)) {
+      unique.push(value);
+    }
+  }
+
+  if (unique.length === 0) {
+    console.error("At least one aspect must be provided.");
+    process.exit(1);
+  }
+
+  return unique;
+};
+
+const appendSuffixToOutput = (outputPath, suffix) => {
+  const parsed = path.parse(outputPath);
+  const baseName = parsed.ext ? parsed.name : parsed.base;
+  const fileName = parsed.ext
+    ? `${baseName}-${suffix}${parsed.ext}`
+    : `${baseName}-${suffix}`;
+
+  return parsed.dir ? path.join(parsed.dir, fileName) : fileName;
+};
+
+const parseDimension = (value, name) => {
+  if (value === undefined) {
+    console.error(`Missing value for --${name}.`);
+    process.exit(1);
+  }
+
+  const dimension = Number(value);
+
+  if (!Number.isFinite(dimension) || dimension <= 0) {
+    console.error(`${name} must be a positive number.`);
+    process.exit(1);
+  }
+
+  return dimension;
+};
 
 const printHelp = () => {
   console.log(`
 Usage:
   npm run export
+  npm run export -- --aspect 16x9
+  npm run export -- --aspect 4x3,16x9
   npm run export -- --output out/custom.mp4
   npm run export -- --composition can --codec h264 --scale 0.5
   npm run export -- --frames 0-300 --concurrency 4
 
 Script options:
   -c, --composition <id>   Composition ID, default: can
-  -o, --output <path>      Output file, default: out/<composition>-video.mp4
-  --dry-run                Print the final remotion command and resolved output path
+  -a, --aspect <list>      Aspect list, default: 4x3,16x9
+  -o, --output <path>      Output file. When exporting multiple aspects, suffixes are appended automatically
+  --dry-run                Print the final remotion commands and resolved output paths
   -h, --help               Show this help
 
 Any extra args are forwarded to:
@@ -38,6 +106,17 @@ for (let i = 0; i < args.length; i += 1) {
 
   if (arg === "--dry-run") {
     dryRun = true;
+    continue;
+  }
+
+  if (arg === "--aspect" || arg === "-a") {
+    requestedAspects.push(...parseAspectValues(args[i + 1] ?? ""));
+    i += 1;
+    continue;
+  }
+
+  if (arg.startsWith("--aspect=")) {
+    requestedAspects.push(...parseAspectValues(arg.slice("--aspect=".length)));
     continue;
   }
 
@@ -63,35 +142,97 @@ for (let i = 0; i < args.length; i += 1) {
     continue;
   }
 
+  if (arg === "--width") {
+    width = parseDimension(args[i + 1], "width");
+    i += 1;
+    continue;
+  }
+
+  if (arg.startsWith("--width=")) {
+    width = parseDimension(arg.slice("--width=".length), "width");
+    continue;
+  }
+
+  if (arg === "--height") {
+    height = parseDimension(args[i + 1], "height");
+    i += 1;
+    continue;
+  }
+
+  if (arg.startsWith("--height=")) {
+    height = parseDimension(arg.slice("--height=".length), "height");
+    continue;
+  }
+
   forwardedArgs.push(arg);
 }
 
-if (!output) {
-  output = `out/${composition}-video.mp4`;
-}
+const aspects = requestedAspects.length > 0
+  ? normalizeAspects(requestedAspects)
+  : [...DEFAULT_ASPECTS];
 
-const finalArgs = ["remotion", "render", composition, output, ...forwardedArgs];
+const resolvedOutputs = aspects.map((aspect) => {
+  const preset = ASPECT_PRESETS[aspect];
+  const resolvedWidth = width ?? preset.width;
+  const resolvedHeight = height ?? preset.height;
+  const resolvedOutput = output
+    ? aspects.length === 1
+      ? output
+      : appendSuffixToOutput(output, aspect)
+    : `out/${composition}-video-${aspect}.mp4`;
+
+  return {
+    aspect,
+    output: resolvedOutput,
+    finalArgs: [
+      "remotion",
+      "render",
+      composition,
+      resolvedOutput,
+      "--width",
+      String(resolvedWidth),
+      "--height",
+      String(resolvedHeight),
+      ...forwardedArgs,
+    ],
+  };
+});
 
 if (dryRun) {
-  console.log(`Resolved output: ${output}`);
-  console.log([npxCommand, ...finalArgs].join(" "));
+  for (const item of resolvedOutputs) {
+    console.log(`Resolved output (${item.aspect}): ${item.output}`);
+    console.log([npxCommand, ...item.finalArgs].join(" "));
+  }
+
   process.exit(0);
 }
 
-const child = spawn(
-  npxCommand,
-  finalArgs,
-  {
-    stdio: "inherit",
-    shell: process.platform === "win32",
-  },
-);
+const runRender = (finalArgs) => {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      npxCommand,
+      finalArgs,
+      {
+        stdio: "inherit",
+        shell: process.platform === "win32",
+      },
+    );
 
-child.on("exit", (code, signal) => {
+    child.on("error", reject);
+    child.on("exit", (code, signal) => resolve({ code, signal }));
+  });
+};
+
+for (const item of resolvedOutputs) {
+  console.log(`Rendering ${composition} (${item.aspect}) -> ${item.output}`);
+  const { code, signal } = await runRender(item.finalArgs);
+
   if (signal) {
     process.kill(process.pid, signal);
-    return;
+    break;
   }
 
-  process.exit(code ?? 0);
-});
+  if ((code ?? 0) !== 0) {
+    process.exit(code ?? 1);
+  }
+}

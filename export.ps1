@@ -4,6 +4,8 @@ param(
 
   [string]$Composition,
 
+  [string[]]$Aspect,
+
   [string]$Output,
 
   [string]$Codec,
@@ -89,6 +91,13 @@ $forwardedArgs = @()
 if ($Composition) {
   $forwardedArgs += "--composition"
   $forwardedArgs += $Composition
+}
+
+if ($Aspect -and $Aspect.Count -gt 0) {
+  foreach ($item in $Aspect) {
+    $forwardedArgs += "--aspect"
+    $forwardedArgs += $item
+  }
 }
 
 if ($Output) {

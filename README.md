@@ -28,11 +28,14 @@ npm install
 # 启动预览
 .\dev.ps1
 
-# 导出 UART
+# 导出 UART，默认同时导出 4:3 和 16:9
 .\export.ps1 -Composition uart
 
-# 导出 CAN
+# 导出 CAN，默认同时导出 4:3 和 16:9
 .\export.ps1 -Composition can
+
+# 只导出 16:9
+.\export.ps1 -Composition uart -Aspect 16x9
 
 # 自定义导出参数
 .\export.ps1 -Composition can -Output out\demo.mp4 -Codec h264 -Scale 0.5 -Frames 0-300 -Concurrency 4
@@ -128,11 +131,29 @@ npm run dev
 npm run export
 ```
 
+默认会导出两个版本：
+
+- `4:3`
+- `16:9`
+
 指定 Composition：
 
 ```powershell
 npm run export -- --composition uart
 npm run export -- --composition can
+```
+
+只导出指定比例：
+
+```powershell
+npm run export -- --composition uart --aspect 16x9
+npm run export -- --composition can --aspect 4x3
+```
+
+一次指定多个比例：
+
+```powershell
+npm run export -- --composition uart --aspect 4x3,16x9
 ```
 
 指定输出文件：
@@ -144,16 +165,22 @@ npm run export -- --composition can --output out\my-can-video.mp4
 不指定 `--output` 时，会统一使用：
 
 ```text
-out/<composition>-video.mp4
+out/<composition>-video-<aspect>.mp4
 ```
 
 例如：
 
-- `uart` -> `out/uart-video.mp4`
-- `can` -> `out/can-video.mp4`
-- `foo` -> `out/foo-video.mp4`
+- `uart` -> `out/uart-video-4x3.mp4`
+- `uart` -> `out/uart-video-16x9.mp4`
+- `can` -> `out/can-video-4x3.mp4`
+- `can` -> `out/can-video-16x9.mp4`
 
 如果后续新增 composition，只要 composition id 本身确定好，默认导出名会自动跟随，不需要再维护额外映射。
+
+如果显式传了 `--output`：
+
+- 只导出一个比例时，直接使用你给出的文件名
+- 同时导出多个比例时，会自动在文件名后追加 `-4x3` / `-16x9`
 
 ### 方式 2：用根目录 PowerShell 脚本
 
@@ -167,6 +194,18 @@ out/<composition>-video.mp4
 
 ```powershell
 .\export.ps1 -Composition can
+```
+
+只导出 16:9：
+
+```powershell
+.\export.ps1 -Composition can -Aspect 16x9
+```
+
+同时导出两个比例：
+
+```powershell
+.\export.ps1 -Composition can -Aspect 4x3,16x9
 ```
 
 自定义导出参数：
