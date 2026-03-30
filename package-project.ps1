@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet("uart", "can", "all")]
   [string]$Target,
 
   [string]$OutputDir = ".\packages",
@@ -15,36 +14,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $root = $PSScriptRoot
+$videosRoot = Join-Path $root "src\videos"
 $resolvedOutputDir = if ([System.IO.Path]::IsPathRooted($OutputDir)) {
   $OutputDir
 } else {
   Join-Path $root $OutputDir
 }
-
-$targetMeta = @{
-  uart = @{
-    PackageName = "fu-test-uart-video"
-    DefaultComposition = "uart"
-    OutputFile = "uart-video-package.zip"
-    SourceDirs = @("src\videos\uart")
-  }
-  can = @{
-    PackageName = "fu-test-can-video"
-    DefaultComposition = "can"
-    OutputFile = "can-video-package.zip"
-    SourceDirs = @("src\videos\can")
-  }
-  all = @{
-    PackageName = "fu-test-remotion"
-    DefaultComposition = "can"
-    OutputFile = "fu-test-remotion-package.zip"
-    SourceDirs = @("src\videos\uart", "src\videos\can")
-  }
-}
-
-$meta = $targetMeta[$Target]
-$stagingDir = Join-Path $resolvedOutputDir ($meta.PackageName)
-$zipPath = Join-Path $resolvedOutputDir ($meta.OutputFile)
 
 function New-CleanDirectory {
   param([string]$Path)
@@ -66,64 +41,65 @@ function Copy-Tree {
   Copy-Item $Source $Destination -Recurse -Force
 }
 
+function Get-VideoTargets {
+  if (-not (Test-Path $videosRoot -PathType Container)) {
+    throw "Videos folder not found: $videosRoot"
+  }
+
+  return Get-ChildItem $videosRoot -Directory |
+    Where-Object { Test-Path (Join-Path $_.FullName "Root.tsx") -PathType Leaf } |
+    Sort-Object Name |
+    Select-Object -ExpandProperty Name
+}
+
+function Get-DefaultCompositionForAll {
+  param([string[]]$Targets)
+
+  if ($Targets -contains "can") {
+    return "can"
+  }
+
+  return $Targets[0]
+}
+
+function Get-TargetMetadata {
+  param(
+    [string]$Selection,
+    [string[]]$VideoTargets
+  )
+
+  if ($Selection -eq "all") {
+    return @{
+      PackageName = "fu-test-remotion"
+      DefaultComposition = Get-DefaultCompositionForAll -Targets $VideoTargets
+      OutputFile = "fu-test-remotion-package.zip"
+      SourceDirs = $VideoTargets | ForEach-Object { "src\videos\$_" }
+    }
+  }
+
+  if ($VideoTargets -notcontains $Selection) {
+    $allowed = @($VideoTargets + "all") -join ", "
+    throw "Unsupported target: $Selection. Available targets: $allowed"
+  }
+
+  return @{
+    PackageName = "fu-test-$Selection-video"
+    DefaultComposition = $Selection
+    OutputFile = "$Selection-video-package.zip"
+    SourceDirs = @("src\videos\$Selection")
+  }
+}
+
 function Get-RootTemplate {
   param([string]$Selection)
 
-  switch ($Selection) {
-    "uart" {
-      return @'
-import { Composition } from "remotion";
-import { Uart } from "./videos/uart/Uart";
-import { UART_TOTAL_FRAMES } from "./videos/uart/metadata";
-import {
-  HEIGHT as UART_HEIGHT,
-  FPS as UART_FPS,
-  WIDTH as UART_WIDTH,
-} from "./videos/uart/styles";
-
-export const RemotionRoot: React.FC = () => {
-  return (
-    <Composition
-      id="uart"
-      component={Uart}
-      durationInFrames={UART_TOTAL_FRAMES}
-      fps={UART_FPS}
-      width={UART_WIDTH}
-      height={UART_HEIGHT}
-    />
-  );
-};
-'@
-    }
-    "can" {
-      return @'
-import { Composition } from "remotion";
-import { Can } from "./videos/can/Can";
-import { CAN_GUIDE_TOTAL_FRAMES } from "./videos/can/can-guide/shared";
-import {
-  HEIGHT as CAN_HEIGHT,
-  FPS as CAN_FPS,
-  WIDTH as CAN_WIDTH,
-} from "./videos/can/styles";
-
-export const RemotionRoot: React.FC = () => {
-  return (
-    <Composition
-      id="can"
-      component={Can}
-      durationInFrames={CAN_GUIDE_TOTAL_FRAMES}
-      fps={CAN_FPS}
-      width={CAN_WIDTH}
-      height={CAN_HEIGHT}
-    />
-  );
-};
-'@
-    }
-    default {
-      return Get-Content -Raw (Join-Path $root "src\Root.tsx")
-    }
+  if ($Selection -eq "all") {
+    return Get-Content -Raw (Join-Path $root "src\Root.tsx")
   }
+
+  return @"
+export { RemotionRoot } from "./videos/$Selection/Root";
+"@
 }
 
 function Get-ExportScriptTemplate {
@@ -133,8 +109,29 @@ function Get-ExportScriptTemplate {
   return $content -replace 'let composition = "can";', "let composition = `"$DefaultComposition`";"
 }
 
+function Get-DefaultOutputCandidates {
+  param([string]$Composition)
+
+  return @(
+    (Join-Path $root "out\$Composition-video-4x3.mp4"),
+    (Join-Path $root "out\$Composition-video-16x9.mp4"),
+    (Join-Path $root "out\$Composition-video.mp4")
+  )
+}
+
+$videoTargets = @(Get-VideoTargets)
+
+if ($videoTargets.Count -eq 0) {
+  throw "No packable videos found under $videosRoot"
+}
+
+$meta = Get-TargetMetadata -Selection $Target -VideoTargets $videoTargets
+$stagingDir = Join-Path $resolvedOutputDir ($meta.PackageName)
+$zipPath = Join-Path $resolvedOutputDir ($meta.OutputFile)
+
 if ($DryRun) {
   Write-Host "Package target: $Target" -ForegroundColor Cyan
+  Write-Host "Available targets: $(@($videoTargets + 'all') -join ', ')" -ForegroundColor Cyan
   Write-Host "Staging dir: $stagingDir"
   Write-Host "Zip file: $zipPath"
   Write-Host "Source dirs:" -ForegroundColor Cyan
@@ -160,6 +157,7 @@ Copy-Item (Join-Path $root "export.ps1") (Join-Path $stagingDir "export.ps1") -F
 
 New-Item -ItemType Directory -Force -Path (Join-Path $stagingDir "scripts") | Out-Null
 Copy-Item (Join-Path $root "scripts\dev.mjs") (Join-Path $stagingDir "scripts\dev.mjs") -Force
+Copy-Item (Join-Path $root "scripts\sync-video-registry.mjs") (Join-Path $stagingDir "scripts\sync-video-registry.mjs") -Force
 Set-Content -Path (Join-Path $stagingDir "scripts\export.mjs") -Value (Get-ExportScriptTemplate -DefaultComposition $meta.DefaultComposition) -Encoding UTF8
 
 New-Item -ItemType Directory -Force -Path (Join-Path $stagingDir "src") | Out-Null
@@ -176,27 +174,12 @@ if ($IncludeOutputs) {
   $packageOutDir = Join-Path $stagingDir "out"
   New-Item -ItemType Directory -Force -Path $packageOutDir | Out-Null
 
-  switch ($Target) {
-    "uart" {
-      $candidate = Join-Path $root "out\uart-video.mp4"
+  $outputTargets = if ($Target -eq "all") { $videoTargets } else { @($Target) }
+
+  foreach ($outputTarget in $outputTargets) {
+    foreach ($candidate in (Get-DefaultOutputCandidates -Composition $outputTarget)) {
       if (Test-Path $candidate) {
         Copy-Item $candidate $packageOutDir -Force
-      }
-    }
-    "can" {
-      $candidate = Join-Path $root "out\can-video.mp4"
-      if (Test-Path $candidate) {
-        Copy-Item $candidate $packageOutDir -Force
-      }
-    }
-    "all" {
-      foreach ($candidate in @(
-        (Join-Path $root "out\uart-video.mp4"),
-        (Join-Path $root "out\can-video.mp4")
-      )) {
-        if (Test-Path $candidate) {
-          Copy-Item $candidate $packageOutDir -Force
-        }
       }
     }
   }
@@ -205,40 +188,64 @@ if ($IncludeOutputs) {
 $packageReadme = @(
   "# $($meta.PackageName)",
   "",
-  'This package was generated from:',
+  "这是从以下统一工程打包出来的单项目版本：",
   $root,
   "",
-  '## Usage',
+  "## 使用方式",
   "",
-  'Install dependencies:',
+  "安装依赖：",
   "",
   '```powershell',
   'npm install',
   '```',
   "",
-  'Start Remotion Studio:',
+  "启动 Remotion Studio：",
   "",
   '```powershell',
   'npm run dev',
   '```',
   "",
-  'Export the default composition:',
+  "导出默认视频：",
   "",
   '```powershell',
   'npm run export',
   '```',
   "",
-  'Default output file:',
+  "默认会同时导出两个比例：",
+  "",
+  '```text',
+  "out/$($meta.DefaultComposition)-video-4x3.mp4",
+  "out/$($meta.DefaultComposition)-video-16x9.mp4",
+  '```',
+  "",
+  "只导出单个比例：",
+  "",
+  '```powershell',
+  "npm run export -- --composition $($meta.DefaultComposition) --aspect 16x9",
+  '```',
+  "",
+  "单比例默认输出文件：",
   "",
   '```text',
   "out/$($meta.DefaultComposition)-video.mp4",
   '```',
   "",
-  'Export a specific composition:',
+  "显式指定 composition：",
   "",
   '```powershell',
   "npm run export -- --composition $($meta.DefaultComposition)",
-  '```'
+  '```',
+  "",
+  "说明：",
+  "",
+  "- 默认 `npm run export` 会同时导出 `4:3` 和 `16:9`",
+  "- 如果显式只传一个 `--aspect`，默认输出文件名为 `out/$($meta.DefaultComposition)-video.mp4`",
+  "- 如果显式传多个 `--aspect`，输出文件会自动追加比例后缀",
+  "",
+  "自动注册：",
+  "",
+  "- 本项目保留每个视频自己的 `src/videos/$($meta.DefaultComposition)/Root.tsx`",
+  "- 预览或导出前会自动刷新全局注册表，不需要手工维护 composition 列表"
 ) -join [Environment]::NewLine
 
 Set-Content -Path (Join-Path $stagingDir "README.md") -Value $packageReadme -Encoding UTF8

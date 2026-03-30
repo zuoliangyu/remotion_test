@@ -1,270 +1,158 @@
-# Remotion_test
+# Remotion Test
 
-这是一个统一的 Remotion 视频工程。
+这是一个统一维护的 Remotion root 工程。
 
-当前仓库已经整理成：
-
-- 一个根目录主工程
-- 多个视频 Composition 共用一套依赖
-- 根目录统一的启动、导出、打包脚本
-
-## 当前视频
-
-现在仓库里主要有两个视频：
+当前已经内置 3 个视频 composition：
 
 - `uart`
 - `can`
+- `adc-dac`
 
-它们都注册在根目录的 [Root.tsx](\src\Root.tsx) 中。
+其中 `adc-dac` 是一支约 10 分钟的可爱风讲解视频，重点覆盖：
 
-## 命令速查
-
-最常用的命令直接看这里：
-
-```powershell
-# 安装依赖
-npm install
-
-# 启动预览
-.\dev.ps1
-
-# 导出 UART，默认同时导出 4:3 和 16:9
-.\export.ps1 -Composition uart
-
-# 导出 CAN，默认同时导出 4:3 和 16:9
-.\export.ps1 -Composition can
-
-# 只导出 16:9
-.\export.ps1 -Composition uart -Aspect 16x9
-
-# 自定义导出参数
-.\export.ps1 -Composition can -Output out\demo.mp4 -Codec h264 -Scale 0.5 -Frames 0-300 -Concurrency 4
-
-# 打包 UART 给别人
-.\package-project.ps1 -Target uart
-
-# 打包 CAN 给别人
-.\package-project.ps1 -Target can
-
-# 打包整个统一工程
-.\package-project.ps1 -Target all
-```
+- ADC / DAC 基础原理
+- 采样、量化、分辨率、滤波等关键概念
+- STM32 中 ADC 的配置思路
+- STM32 中 DAC 的配置思路
+- ADC 与 DAC 在控制系统中的配合方式
 
 ## 项目结构
 
 ```text
-FU_TEST/
+remotion_test/
   package.json
   package-lock.json
-  node_modules/
+  README.md
+  AGENTS.md
+  remotion.config.ts
+  tsconfig.json
+  dev.ps1
+  export.ps1
+  package-project.ps1
+  scripts/
+    dev.mjs
+    export.mjs
   src/
     index.ts
     Root.tsx
     videos/
       uart/
       can/
-  scripts/
-    dev.mjs
-    export.mjs
+      adc-dac/
   out/
-  dev.ps1
-  export.ps1
-  package-project.ps1
+  packages/
 ```
 
-说明：
+## 常用命令
 
-- `src/videos/uart`
-  UART 视频源码
-- `src/videos/can`
-  CAN 视频源码
-- `src/Root.tsx`
-  统一注册所有 Composition
-- `dev.ps1`
-  根目录启动预览脚本
-- `export.ps1`
-  根目录导出脚本
-- `package-project.ps1`
-  根目录打包脚本
-
-## 安装依赖
-
-首次使用：
+安装依赖：
 
 ```powershell
 npm install
 ```
 
-## 启动预览
-
-### 方式 1：直接用 npm
-
-```powershell
-npm run dev
-```
-
-### 方式 2：用根目录 PowerShell 脚本
+启动预览：
 
 ```powershell
 .\dev.ps1
 ```
 
-指定端口：
+也可以直接用 npm：
 
 ```powershell
-.\dev.ps1 -Port 4000
+npm run dev
 ```
 
-只打印命令不执行：
-
-```powershell
-.\dev.ps1 -DryRun
-```
-
-## 导出视频
-
-### 方式 1：直接用 npm
-
-导出默认 Composition：
+导出默认视频：
 
 ```powershell
 npm run export
 ```
 
-默认会导出两个版本：
-
-- `4:3`
-- `16:9`
-
-指定 Composition：
-
-```powershell
-npm run export -- --composition uart
-npm run export -- --composition can
-```
-
-只导出指定比例：
-
-```powershell
-npm run export -- --composition uart --aspect 16x9
-npm run export -- --composition can --aspect 4x3
-```
-
-一次指定多个比例：
-
-```powershell
-npm run export -- --composition uart --aspect 4x3,16x9
-```
-
-指定输出文件：
-
-```powershell
-npm run export -- --composition can --output out\my-can-video.mp4
-```
-
-不指定 `--output` 时，会统一使用：
+默认会同时输出：
 
 ```text
-out/<composition>-video-<aspect>.mp4
+out/<composition>-video-4x3.mp4
+out/<composition>-video-16x9.mp4
 ```
 
 例如：
 
-- `uart` -> `out/uart-video-4x3.mp4`
-- `uart` -> `out/uart-video-16x9.mp4`
-- `can` -> `out/can-video-4x3.mp4`
-- `can` -> `out/can-video-16x9.mp4`
+- `can -> out/can-video-4x3.mp4`
+- `can -> out/can-video-16x9.mp4`
+- `adc-dac -> out/adc-dac-video-4x3.mp4`
+- `adc-dac -> out/adc-dac-video-16x9.mp4`
 
-如果后续新增 composition，只要 composition id 本身确定好，默认导出名会自动跟随，不需要再维护额外映射。
-
-如果显式传了 `--output`：
-
-- 只导出一个比例时，直接使用你给出的文件名
-- 同时导出多个比例时，会自动在文件名后追加 `-4x3` / `-16x9`
-
-### 方式 2：用根目录 PowerShell 脚本
-
-导出 UART：
+导出指定 composition：
 
 ```powershell
 .\export.ps1 -Composition uart
-```
-
-导出 CAN：
-
-```powershell
 .\export.ps1 -Composition can
+.\export.ps1 -Composition adc-dac
 ```
 
-只导出 16:9：
+也可以直接传给 npm：
 
 ```powershell
-.\export.ps1 -Composition can -Aspect 16x9
+npm run export -- --composition adc-dac
 ```
 
-同时导出两个比例：
+如果要指定比例：
 
 ```powershell
-.\export.ps1 -Composition can -Aspect 4x3,16x9
+npm run export -- --composition adc-dac --aspect 16x9
+npm run export -- --composition adc-dac --aspect 4x3,16x9
 ```
 
-自定义导出参数：
+说明：
+
+- 不传 `--aspect` 时，默认同时导出 `4:3` 和 `16:9`
+- 传单个 `--aspect` 时，默认文件名仍然是 `out/<composition>-video.mp4`
+- 同时传多个 `--aspect` 时，输出文件会自动追加后缀，例如 `out/adc-dac-video-4x3.mp4`
+- 如果显式传了 `--output`，单比例直接使用该文件名，多比例时会自动追加比例后缀
+
+更多导出例子：
 
 ```powershell
-.\export.ps1 -Composition can -Output out\demo.mp4 -Codec h264 -Scale 0.5 -Frames 0-300 -Concurrency 4
+.\export.ps1 -Composition adc-dac -Output out\demo.mp4
+.\export.ps1 -Composition adc-dac -Aspect 16x9
+.\export.ps1 -Composition adc-dac -Aspect 4x3,16x9
+.\export.ps1 -Composition adc-dac -DryRun
 ```
 
-只打印命令不执行：
+## 打包单项目
+
+根目录的 [package-project.ps1](E:/zuolan_lib/remotion_test/package-project.ps1) 可以把某一个视频单独打包出来。
+
+打包目标不再需要手工维护白名单。
+
+脚本会自动识别所有满足以下条件的视频目录：
+
+- 位于 `src/videos/<id>/`
+- 目录下存在 `Root.tsx`
+
+也就是说，以后新增一个视频时，只要目录结构符合这个规范，就可以直接打包：
 
 ```powershell
-.\export.ps1 -Composition uart -DryRun
+.\package-project.ps1 -Target <id>
 ```
 
-## 打包给别人
+当前可识别的目标例如：
 
-如果别人只想拿某一个视频项目的代码，不想拿整个仓库，可以使用根目录打包脚本：
+- `uart`
+- `can`
+- `adc-dac`
+- `all`
 
-[package-project.ps1](C:\Users\zuolan\Desktop\FU_TEST\package-project.ps1)
-
-### 打包 UART
+示例：
 
 ```powershell
-.\package-project.ps1 -Target uart
+.\package-project.ps1 -Target adc-dac
+.\package-project.ps1 -Target adc-dac -DryRun
+.\package-project.ps1 -Target adc-dac -IncludeOutputs
 ```
 
-### 打包 CAN
-
-```powershell
-.\package-project.ps1 -Target can
-```
-
-### 打包整个统一工程
-
-```powershell
-.\package-project.ps1 -Target all
-```
-
-### 只看打包计划，不执行
-
-```powershell
-.\package-project.ps1 -Target can -DryRun
-```
-
-### 指定输出目录
-
-```powershell
-.\package-project.ps1 -Target can -OutputDir .\release
-```
-
-### 连已导出视频一起打包
-
-```powershell
-.\package-project.ps1 -Target can -IncludeOutputs
-```
-
-## 打包产物在哪里
-
-默认输出到：
+打包产物默认放在：
 
 ```text
 packages/
@@ -272,117 +160,90 @@ packages/
 
 例如：
 
-- [packages\can-video-package.zip](C:\Users\zuolan\Desktop\FU_TEST\packages\can-video-package.zip)
-- [packages\fu-test-can-video](C:\Users\zuolan\Desktop\FU_TEST\packages\fu-test-can-video)
+- `packages/adc-dac-video-package.zip`
+- `packages/fu-test-adc-dac-video/`
 
-## 别人拿到单项目包后怎么用
+如果后续新增 `spi`、`i2c`、`pwm-demo` 之类的新视频，不需要再改 [package-project.ps1](E:/zuolan_lib/remotion_test/package-project.ps1)，只要 `src/videos/<id>/Root.tsx` 存在即可。
 
-如果你发给别人的是单独打包后的 zip，他们解压后进入目录执行：
+## 入口与源码位置
 
-```powershell
-npm install
-npm run dev
-```
+统一 composition 注册入口：
 
-导出：
+[src/Root.tsx](E:/zuolan_lib/remotion_test/src/Root.tsx)
 
-```powershell
-npm run export
-```
+这里本身不再手工维护 composition 列表，而是转发到自动生成的注册表：
 
-或者：
+- [src/generated/video-roots.tsx](E:/zuolan_lib/remotion_test/src/generated/video-roots.tsx)
 
-```powershell
-npm run export -- --composition can
-```
+这个文件会在执行预览或导出前由 [scripts/sync-video-registry.mjs](E:/zuolan_lib/remotion_test/scripts/sync-video-registry.mjs) 自动刷新。
 
-## 多 Composition 的核心入口
+所以以后新增视频时，通常只需要：
 
-统一入口在：
+1. 新建 `src/videos/<id>/`
+2. 提供该视频自己的 `Root.tsx`
+3. 运行 `.\dev.ps1` 或 `.\export.ps1 -Composition <id>`
 
-[src\Root.tsx](C:\Users\zuolan\Desktop\FU_TEST\src\Root.tsx)
-
-这里负责注册所有视频 Composition。
-
-当前注册了：
-
-- `uart`
-- `can`
-
-以后如果新增一个视频，比如 `SPIIntro`，只需要：
-
-1. 在 `src/videos/spi` 下创建源码
-2. 在 `src/Root.tsx` 里新增一个 `Composition`
-
-## UART 相关源码
-
-主要在：
-
-- [src\videos\uart\Uart.tsx](C:\Users\zuolan\Desktop\FU_TEST\src\videos\uart\Uart.tsx)
-- [src\videos\uart\metadata.ts](C:\Users\zuolan\Desktop\FU_TEST\src\videos\uart\metadata.ts)
-- [src\videos\uart\styles.ts](C:\Users\zuolan\Desktop\FU_TEST\src\videos\uart\styles.ts)
-- [src\videos\uart\scenes](C:\Users\zuolan\Desktop\FU_TEST\src\videos\uart\scenes)
-
-其中：
-
-- `metadata.ts`
-  负责 UART 视频总帧数计算
-- `scenes/`
-  负责 UART 的具体分镜
-
-## CAN 相关源码
-
-主要在：
-
-- [src\videos\can\Can.tsx](C:\Users\zuolan\Desktop\FU_TEST\src\videos\can\Can.tsx)
-- [src\videos\can\styles.ts](C:\Users\zuolan\Desktop\FU_TEST\src\videos\can\styles.ts)
-- [src\videos\can\can-guide\shared.tsx](C:\Users\zuolan\Desktop\FU_TEST\src\videos\can\can-guide\shared.tsx)
-- [src\videos\can\can-guide\basics.tsx](C:\Users\zuolan\Desktop\FU_TEST\src\videos\can\can-guide\basics.tsx)
-- [src\videos\can\can-guide\protocols.tsx](C:\Users\zuolan\Desktop\FU_TEST\src\videos\can\can-guide\protocols.tsx)
-- [src\videos\can\can-guide\advanced.tsx](C:\Users\zuolan\Desktop\FU_TEST\src\videos\can\can-guide\advanced.tsx)
-
-其中：
-
-- `Can.tsx`
-  负责场景串联和转场
-- `shared.tsx`
-  负责全局时长、通用组件、辅助函数
-- `basics.tsx`
-  负责 CAN 基础、仲裁、经典帧
-- `protocols.tsx`
-  负责 CANopen、CAN FD
-- `advanced.tsx`
-  负责 CANcat、应用、总结
-
-## 修改时长
+不需要再手工修改全局 [src/Root.tsx](E:/zuolan_lib/remotion_test/src/Root.tsx)。
 
 ### UART
 
-改：
+主要源码：
 
-[src\videos\uart\metadata.ts](C:\Users\zuolan\Desktop\FU_TEST\src\videos\uart\metadata.ts)
+- [src/videos/uart/Uart.tsx](E:/zuolan_lib/remotion_test/src/videos/uart/Uart.tsx)
+- [src/videos/uart/metadata.ts](E:/zuolan_lib/remotion_test/src/videos/uart/metadata.ts)
+- [src/videos/uart/styles.ts](E:/zuolan_lib/remotion_test/src/videos/uart/styles.ts)
+- [src/videos/uart/scenes](E:/zuolan_lib/remotion_test/src/videos/uart/scenes)
 
 ### CAN
 
-改：
+主要源码：
 
-[src\videos\can\can-guide\shared.tsx](C:\Users\zuolan\Desktop\FU_TEST\src\videos\can\can-guide\shared.tsx)
+- [src/videos/can/Can.tsx](E:/zuolan_lib/remotion_test/src/videos/can/Can.tsx)
+- [src/videos/can/styles.ts](E:/zuolan_lib/remotion_test/src/videos/can/styles.ts)
+- [src/videos/can/can-guide/shared.tsx](E:/zuolan_lib/remotion_test/src/videos/can/can-guide/shared.tsx)
+- [src/videos/can/can-guide/basics.tsx](E:/zuolan_lib/remotion_test/src/videos/can/can-guide/basics.tsx)
+- [src/videos/can/can-guide/protocols.tsx](E:/zuolan_lib/remotion_test/src/videos/can/can-guide/protocols.tsx)
+- [src/videos/can/can-guide/advanced.tsx](E:/zuolan_lib/remotion_test/src/videos/can/can-guide/advanced.tsx)
 
-重点参数：
+### ADC / DAC
 
-```ts
-export const SCENE_DURATIONS_SECONDS = [18, 32, 34, 34, 32, 36, 45, 28, 25, 28, 32, 24, 8];
-```
+主要源码：
+
+- [src/videos/adc-dac/AdcDac.tsx](E:/zuolan_lib/remotion_test/src/videos/adc-dac/AdcDac.tsx)
+- [src/videos/adc-dac/styles.ts](E:/zuolan_lib/remotion_test/src/videos/adc-dac/styles.ts)
+- [src/videos/adc-dac/CuteElements.tsx](E:/zuolan_lib/remotion_test/src/videos/adc-dac/CuteElements.tsx)
+- [src/videos/adc-dac/adc-dac-guide/shared.tsx](E:/zuolan_lib/remotion_test/src/videos/adc-dac/adc-dac-guide/shared.tsx)
+- [src/videos/adc-dac/adc-dac-guide/scenes.tsx](E:/zuolan_lib/remotion_test/src/videos/adc-dac/adc-dac-guide/scenes.tsx)
+
+## 修改视频时长
+
+UART：
+
+[src/videos/uart/metadata.ts](E:/zuolan_lib/remotion_test/src/videos/uart/metadata.ts)
+
+CAN：
+
+[src/videos/can/can-guide/shared.tsx](E:/zuolan_lib/remotion_test/src/videos/can/can-guide/shared.tsx)
+
+ADC / DAC：
+
+[src/videos/adc-dac/adc-dac-guide/shared.tsx](E:/zuolan_lib/remotion_test/src/videos/adc-dac/adc-dac-guide/shared.tsx)
+
+当前 `adc-dac` 的总时长由 `SCENE_DURATIONS_SECONDS` 和 `TRANSITION_SECONDS` 共同决定。
 
 ## 修改分辨率和帧率
 
 UART：
 
-[src\videos\uart\styles.ts](C:\Users\zuolan\Desktop\FU_TEST\src\videos\uart\styles.ts)
+[src/videos/uart/styles.ts](E:/zuolan_lib/remotion_test/src/videos/uart/styles.ts)
 
 CAN：
 
-[src\videos\can\styles.ts](C:\Users\zuolan\Desktop\FU_TEST\src\videos\can\styles.ts)
+[src/videos/can/styles.ts](E:/zuolan_lib/remotion_test/src/videos/can/styles.ts)
+
+ADC / DAC：
+
+[src/videos/adc-dac/styles.ts](E:/zuolan_lib/remotion_test/src/videos/adc-dac/styles.ts)
 
 关键参数：
 
@@ -398,20 +259,16 @@ CAN：
 .\dev.ps1
 ```
 
-导出 `uart`：
+导出某个视频：
 
 ```powershell
 .\export.ps1 -Composition uart
-```
-
-导出 `can`：
-
-```powershell
 .\export.ps1 -Composition can
+.\export.ps1 -Composition adc-dac
 ```
 
-给别人发 CAN 单项目：
+给别人单独发 ADC / DAC 项目：
 
 ```powershell
-.\package-project.ps1 -Target can
+.\package-project.ps1 -Target adc-dac
 ```

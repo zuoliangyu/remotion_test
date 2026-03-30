@@ -1,7 +1,9 @@
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { spawn, spawnSync } from "node:child_process";
 
 const npxCommand = process.platform === "win32" ? "npx.cmd" : "npx";
+const syncScript = fileURLToPath(new URL("./sync-video-registry.mjs", import.meta.url));
 const DEFAULT_ASPECTS = ["4x3", "16x9"];
 const ASPECT_PRESETS = {
   "4x3": { width: 1440, height: 1080 },
@@ -18,12 +20,11 @@ let width = null;
 let height = null;
 const requestedAspects = [];
 
-const parseAspectValues = (value) => {
-  return value
+const parseAspectValues = (value) =>
+  value
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
-};
 
 const normalizeAspects = (values) => {
   const unique = [];
@@ -74,20 +75,36 @@ const parseDimension = (value, name) => {
   return dimension;
 };
 
+const buildRenderArgs = (resolvedOutput, resolvedWidth, resolvedHeight) => {
+  const renderArgs = ["remotion", "render", composition, resolvedOutput];
+
+  if (resolvedWidth !== null) {
+    renderArgs.push("--width", String(resolvedWidth));
+  }
+
+  if (resolvedHeight !== null) {
+    renderArgs.push("--height", String(resolvedHeight));
+  }
+
+  renderArgs.push(...forwardedArgs);
+
+  return renderArgs;
+};
+
 const printHelp = () => {
   console.log(`
 Usage:
   npm run export
+  npm run export -- --composition adc-dac
   npm run export -- --aspect 16x9
-  npm run export -- --aspect 4x3,16x9
-  npm run export -- --output out/custom.mp4
+  npm run export -- --aspect 4x3,16x9 --output out/custom.mp4
   npm run export -- --composition can --codec h264 --scale 0.5
   npm run export -- --frames 0-300 --concurrency 4
 
 Script options:
   -c, --composition <id>   Composition ID, default: can
-  -a, --aspect <list>      Aspect list, default: 4x3,16x9
-  -o, --output <path>      Output file. When exporting multiple aspects, suffixes are appended automatically
+  -a, --aspect <list>      Aspect list. Default: 4x3,16x9
+  -o, --output <path>      Output file. Multi-aspect export appends suffix automatically
   --dry-run                Print the final remotion commands and resolved output paths
   -h, --help               Show this help
 
@@ -167,10 +184,19 @@ for (let i = 0; i < args.length; i += 1) {
   forwardedArgs.push(arg);
 }
 
+const syncResult = spawnSync(process.execPath, [syncScript], {
+  stdio: "inherit",
+});
+
+if ((syncResult.status ?? 0) !== 0) {
+  process.exit(syncResult.status ?? 1);
+}
+
 const aspects = requestedAspects.length > 0
   ? normalizeAspects(requestedAspects)
   : [...DEFAULT_ASPECTS];
 
+const defaultOutput = `out/${composition}-video.mp4`;
 const resolvedOutputs = aspects.map((aspect) => {
   const preset = ASPECT_PRESETS[aspect];
   const resolvedWidth = width ?? preset.width;
@@ -179,28 +205,20 @@ const resolvedOutputs = aspects.map((aspect) => {
     ? aspects.length === 1
       ? output
       : appendSuffixToOutput(output, aspect)
-    : `out/${composition}-video-${aspect}.mp4`;
+    : aspects.length === 1
+      ? defaultOutput
+      : `out/${composition}-video-${aspect}.mp4`;
 
   return {
-    aspect,
+    label: aspect,
     output: resolvedOutput,
-    finalArgs: [
-      "remotion",
-      "render",
-      composition,
-      resolvedOutput,
-      "--width",
-      String(resolvedWidth),
-      "--height",
-      String(resolvedHeight),
-      ...forwardedArgs,
-    ],
+    finalArgs: buildRenderArgs(resolvedOutput, resolvedWidth, resolvedHeight),
   };
 });
 
 if (dryRun) {
   for (const item of resolvedOutputs) {
-    console.log(`Resolved output (${item.aspect}): ${item.output}`);
+    console.log(`Resolved output (${item.label}): ${item.output}`);
     console.log([npxCommand, ...item.finalArgs].join(" "));
   }
 
@@ -209,14 +227,10 @@ if (dryRun) {
 
 const runRender = (finalArgs) => {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      npxCommand,
-      finalArgs,
-      {
-        stdio: "inherit",
-        shell: process.platform === "win32",
-      },
-    );
+    const child = spawn(npxCommand, finalArgs, {
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
 
     child.on("error", reject);
     child.on("exit", (code, signal) => resolve({ code, signal }));
@@ -224,7 +238,7 @@ const runRender = (finalArgs) => {
 };
 
 for (const item of resolvedOutputs) {
-  console.log(`Rendering ${composition} (${item.aspect}) -> ${item.output}`);
+  console.log(`Rendering ${composition} (${item.label}) -> ${item.output}`);
   const { code, signal } = await runRender(item.finalArgs);
 
   if (signal) {
